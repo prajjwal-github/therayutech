@@ -134,11 +134,40 @@ cd upper_body_ai
 python ../tests/test_angle_accuracy.py     # angles, and that z is ignored
 python ../tests/test_records_flow.py       # a simulated ten-day course
 python ../tests/test_records_websocket.py  # the live socket flow end to end
+python ../tests/test_call_integration.py   # login check + video-call format
 ```
 
 `test_angle_accuracy.py` replays joint positions measured off rendered output and
 asserts the engine reproduces them, then swings every `z` from 0 to 99 to prove
 depth no longer influences the result.
+
+---
+
+## Running inside the Therayu video call
+
+The Therayu patient app streams frames from its call camera to this server and
+relays each result to the doctor over the call's WebRTC data channel. For that
+deployment the server runs in Docker next to the Therayu backend:
+
+```bash
+docker build -t therayu-ai upper_body_ai
+docker run -p 8765:8765 \
+  -e THERAYU_JWT_SECRET=<the backend's jwt.secret> \
+  -e THERAYU_ALLOWED_ORIGINS=https://<patient-app-domain>,https://<doctor-app-domain> \
+  -v therayu-ai-data:/app/data therayu-ai
+```
+
+| Variable | Effect |
+| --- | --- |
+| `THERAYU_JWT_SECRET` | Same base64 string as the Spring services' `jwt.secret`. When set, `/ws?token=<jwt>` and `/api` (Bearer) require a valid Therayu login. Unset = no login (LAN use). |
+| `THERAYU_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to call `/api`. Default `*`. |
+
+The call apps connect with `wss://<host>/ws?token=<jwt>&format=call`: same
+message schema, but landmarks carry only `x`, `y`, `v` and hand tracking starts
+off, which cuts server time per frame from about 43 ms to about 27 ms.
+
+Python 3.12 is required: `mediapipe==0.10.21` has no wheels for 3.13, and the
+later 0.10.x wheels pip offers there no longer include `mp.solutions`.
 
 ---
 

@@ -97,6 +97,7 @@ from src.physio_analysis import PhysiotherapyAnalysisEngine
 from tracking.tracker import JointTracker
 from visualization.medical_gui import MedicalGUIRenderer
 from utilities.logger import SessionLogger
+from server.auth import auth_enabled, bearer_token, verify_token
 
 VALID_MODES = ("UPPER_BODY", "LOWER_BODY", "FULL_BODY")
 VALID_FILTERS = ("one_euro", "kalman", "ema", "none")
@@ -217,7 +218,8 @@ def jsonable(value: Any) -> Any:
 
 def slim_landmarks(landmarks_dict: Optional[Dict[str, Any]],
                    frame_w: int,
-                   frame_h: int) -> Dict[str, Dict[str, float]]:
+                   frame_h: int,
+                   compact: bool = False) -> Dict[str, Dict[str, float]]:
     """
     Shrinks the landmark payload to what the renderer actually needs.
 
@@ -241,6 +243,16 @@ def slim_landmarks(landmarks_dict: Optional[Dict[str, Any]],
             x = x / float(max(1, frame_w))
             y = y / float(max(1, frame_h))
 
+        if compact:
+            # Call format: the overlay is 2D, so depth is dead weight on a
+            # payload that crosses the server socket AND the call's data channel.
+            out[name] = {
+                "x": round(x, 3),
+                "y": round(y, 3),
+                "v": round(float(lm.get("visibility", 1.0)), 2),
+            }
+            continue
+
         out[name] = {
             "x": round(x, 4),
             "y": round(y, 4),
@@ -248,6 +260,10 @@ def slim_landmarks(landmarks_dict: Optional[Dict[str, Any]],
             "v": round(float(lm.get("visibility", 1.0)), 3),
         }
     return out
+
+
+# Angle-engine bookkeeping keys the call overlay never shows.
+_CALL_DROP_ANGLE_KEYS = ("l_sh_conf", "r_sh_conf", "l_elb_conf", "r_elb_conf")
 
 
 # ====================================================================================
@@ -270,6 +286,11 @@ class PhysioSession:
 
         self.client_label = client_label
         self.body_mode = "FULL_BODY"
+
+        # Set for connections from the Therayu call apps (?format=call): smaller
+        # landmark payload, no engine bookkeeping keys. Same schema otherwise,
+        # so the existing Dart PoseFrame parser reads both.
+        self.compact = False
 
         # -- patient records ---------------------------------------------------
         # Populated by the exercise_start / exercise_stop control messages. When
@@ -510,10 +531,15 @@ class PhysioSession:
                 path = self.logger.take_screenshot(annotated)
                 telemetry["screenshot_saved"] = os.path.basename(path) if path else None
 
+        angles_out = jsonable(angles_dict or {})
+        if self.compact:
+            for k in _CALL_DROP_ANGLE_KEYS:
+                angles_out.pop(k, None)
+
         return {
             "type": "pose",
-            "landmarks": slim_landmarks(landmarks_dict, w, h),
-            "angles": jsonable(angles_dict or {}),
+            "landmarks": slim_landmarks(landmarks_dict, w, h, compact=self.compact),
+            "angles": angles_out,
             "telemetry": jsonable(telemetry or {}),
             "physio": jsonable(physio_telemetry or {}),
             "track_id": int(track_id),
@@ -557,15 +583,33 @@ app = FastAPI(title="AI Physiotherapy LAN Inference Server", version="1.0.0")
 # allow_origins=["*"] is appropriate here: this server binds to a private LAN,
 # serves no credentials and holds no session state. It should not be exposed to
 # the public internet with or without this setting.
+#
+# On a public host set THERAYU_ALLOWED_ORIGINS to the app domains
+# (comma-separated) so only the Therayu web apps can call /api from a browser.
+_ALLOWED_ORIGINS = [o.strip() for o in os.environ.get("THERAYU_ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_ALLOWED_ORIGINS or ["*"],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
 _stats = {"connections": 0, "frames": 0, "dropped": 0, "started": time.time()}
+
+
+@app.middleware("http")
+async def require_login_for_records(request, call_next):
+    # Patient records are personal health data: once a JWT secret is configured,
+    # /api answers only to a logged-in Therayu user. CORS pre-flights carry no
+    # token by design and are let through.
+    if (auth_enabled() and request.url.path.startswith("/api")
+            and request.method != "OPTIONS"):
+        token = bearer_token(request.headers.get("authorization"))
+        if verify_token(token) is None:
+            return JSONResponse({"detail": "login required"}, status_code=401)
+    return await call_next(request)
 
 
 # ------------------------------------------------------------------------------
@@ -822,6 +866,13 @@ async def ws_endpoint(ws: WebSocket) -> None:
     Dropping stale frames instead of queueing them is what keeps latency flat: it is
     the same policy as live_pose.py's queue(maxsize=2) with get_nowait() eviction.
     """
+    # Login check before accepting, so an unauthenticated client never gets a
+    # pipeline built for it. The token rides the query string because browsers
+    # cannot set headers on a WebSocket upgrade.
+    if auth_enabled() and verify_token(ws.query_params.get("token")) is None:
+        await ws.close(code=1008)
+        return
+
     await ws.accept()
 
     peer = f"{ws.client.host}:{ws.client.port}" if ws.client else "unknown"
@@ -831,6 +882,13 @@ async def ws_endpoint(ws: WebSocket) -> None:
 
     loop = asyncio.get_running_loop()
     session = PhysioSession(CONFIG, label)
+
+    # ?format=call: the Therayu patient app inside a live call. Hands are off by
+    # default there (no clinical angle uses them, and they cost ~40% of the
+    # per-frame time); the doctor can turn them back on with set_hands.
+    if ws.query_params.get("format") == "call":
+        session.compact = True
+        session.set_hands(False)
 
     slot: Dict[str, Any] = {"frame": None, "seq": -1}
     frame_ready = asyncio.Event()
