@@ -161,6 +161,7 @@ docker run -p 8765:8765 \
 | --- | --- |
 | `THERAYU_JWT_SECRET` | Same base64 string as the Spring services' `jwt.secret`. When set, `/ws?token=<jwt>` and `/api` (Bearer) require a valid Therayu login. Unset = no login (LAN use). |
 | `THERAYU_ALLOWED_ORIGINS` | Comma-separated browser origins allowed to call `/api`. Default `*`. |
+| `THERAYU_REQUIRE_AUTH` | Set to `1` in production: the server then refuses to start if `THERAYU_JWT_SECRET` is missing, instead of running without a login check. |
 
 The call apps connect with `wss://<host>/ws?token=<jwt>&format=call`: same
 message schema, but landmarks carry only `x`, `y`, `v` and hand tracking starts
