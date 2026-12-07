@@ -1,0 +1,297 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: therayu-postgres
+    environment:
+      POSTGRES_DB: therayu_db_new
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: therayu
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+
+  # Minio - S3 Compatible Object Storage
+  minio:
+    image: minio/minio:latest
+    container_name: therayu-minio
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin123
+    ports:
+      - "9000:9000"  # API Port
+      - "9001:9001"  # Console Port
+    volumes:
+      - minio_data:/data
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Redis - session and call room state
+  redis:
+    image: redis:7-alpine
+    container_name: therayu-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Admin Service
+  admin-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: admin
+    container_name: therayu-admin
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/therayu_db_new
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: therayu
+      SERVER_PORT: 8081
+      # OTP delivery. Leave OTP_PROVIDER unset (or "mock") and logins accept the
+      # development code 123456.
+      #   msg91-widget — the app sends via the MSG91 OTP widget and we verify
+      #     its access token. Needs MSG91_AUTH_KEY only; no DLT registration,
+      #     since the SMS goes out on MSG91's own template.
+      #   msg91 — we send and verify ourselves. Also needs MSG91_TEMPLATE_ID,
+      #     which requires TRAI DLT approval first.
+      # Credentials come from the host environment and are never committed.
+      OTP_PROVIDER: ${OTP_PROVIDER:-mock}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:-}
+      MSG91_TEMPLATE_ID: ${MSG91_TEMPLATE_ID:-}
+      OTP_MAX_SENDS_PER_HOUR: ${OTP_MAX_SENDS_PER_HOUR:-5}
+      # Backs the per-number OTP send limit. Without it the limiter fails open.
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # Email sign-in (SMTP - Zoho Mail). Credentials come from the host
+      # environment (server .env) and are never committed - fails closed
+      # while unset. See application-docker.properties for the spring.mail.*
+      # settings these feed.
+      SMTP_HOST: ${SMTP_HOST:-smtp.zoho.in}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      MY_EMAIL: ${MY_EMAIL:-}
+      MY_APP_PASSWORD: ${MY_APP_PASSWORD:-}
+      # Visible sender, e.g. MAIL_FROM="Therayu <no-reply@therayu.com>". Unset
+      # falls back to MY_EMAIL. Gmail only allows its own account or a verified
+      # "Send mail as" alias here.
+      MAIL_FROM: ${MAIL_FROM:-}
+      MAIL_REPLY_TO: ${MAIL_REPLY_TO:-}
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Doctor Service
+  doctor-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: doctor
+    container_name: therayu-doctor
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/therayu_db_new
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: therayu
+      SERVER_PORT: 8082
+      SPRING_SECURITY_USER_NAME: admin
+      SPRING_SECURITY_USER_PASSWORD: admin
+      SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE: 10MB
+      SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE: 10MB
+      STORAGE_ENDPOINT: http://therayu-minio:9000
+      STORAGE_PUBLIC_ENDPOINT: http://72.61.172.11:9000
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
+      # Must be https — this URL is turned into the wss:// signaling URL sent
+      # to clients; browsers block ws:// from HTTPS pages (mixed content).
+      SERVER_PUBLIC_URL: https://api.doctor.therayu.com
+      # Razorpay live credentials from the host .env — never committed. Blank
+      # means the subscription flow fails closed rather than running test keys
+      # in production. Key id and secret must be from the same Razorpay mode.
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      # FCM service-account key, kept on the host only (never committed).
+      FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-service-account.json
+    volumes:
+      - ./secrets/firebase-service-account.json:/run/secrets/firebase-service-account.json:ro
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # User Service
+  user-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: user
+    container_name: therayu-user
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/therayu_db_new
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: therayu
+      SERVER_PORT: 8083
+      STORAGE_PUBLIC_ENDPOINT: http://72.61.172.11:9000
+      # Same Razorpay credentials as the doctor service — the patient app's
+      # checkout key must match the mode this service creates orders in.
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      # FCM service-account key, kept on the host only (never committed).
+      FIREBASE_CREDENTIALS_PATH: /run/secrets/firebase-service-account.json
+    volumes:
+      - ./secrets/firebase-service-account.json:/run/secrets/firebase-service-account.json:ro
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Lab Service
+  lab-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        SERVICE_NAME: lab
+    container_name: therayu-lab
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/therayu_db_new
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: therayu
+      SERVER_PORT: 8084
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8084/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # AI pose server (therayutech/upper_body_ai) used during video calls.
+  # The patient app streams small camera frames to it and forwards the
+  # results to the doctor over the call's data channel. See AI_SERVER.md.
+  # Build context: a checkout of the therayutech repo next to this one, or
+  # set THERAYU_AI_DIR in the host .env.
+  therayu-ai:
+    build:
+      context: ${THERAYU_AI_DIR:-../therayutech/upper_body_ai}
+    container_name: therayu-ai
+    environment:
+      # Must be the same base64 value as jwt.secret in the Spring services,
+      # so the apps' existing login token is accepted. Host .env only, never
+      # committed. THERAYU_REQUIRE_AUTH makes the server refuse to start
+      # without it rather than run with no login check.
+      THERAYU_JWT_SECRET: ${THERAYU_JWT_SECRET:-}
+      THERAYU_REQUIRE_AUTH: "1"
+      THERAYU_ALLOWED_ORIGINS: ${THERAYU_AI_ALLOWED_ORIGINS:-}
+    ports:
+      # Local only: the HTTPS reverse proxy in front adds TLS (wss://).
+      - "127.0.0.1:8765:8765"
+    volumes:
+      - therayu_ai_data:/app/data
+      - therayu_ai_output:/app/output
+    networks:
+      - therayu-network
+    restart: unless-stopped
+    # About one CPU core per live AI call; cap it so a busy day cannot starve
+    # the Spring services on the same VM.
+    cpus: ${THERAYU_AI_CPUS:-2}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8765/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # Coturn - TURN/STUN server for WebRTC NAT traversal
+  coturn:
+    image: coturn/coturn:latest
+    container_name: therayu-coturn
+    network_mode: host
+    volumes:
+      - ./coturn.conf:/etc/coturn/turnserver.conf:ro
+    restart: unless-stopped
+
+networks:
+  therayu-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  minio_data:
+    driver: local
+  therayu_ai_data:
+    driver: local
+  therayu_ai_output:
+    driver: local
