@@ -1,0 +1,110 @@
+name: therayu_doctor
+description: "A new Flutter project."
+# The following line prevents the package from being accidentally published to
+# pub.dev using `flutter pub publish`. This is preferred for private packages.
+publish_to: "none"
+
+version: 1.0.2+12
+
+environment:
+  sdk: ^3.8.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  bloc: ^9.0.0
+  fl_chart: 1.0.0
+  flutter_svg: ^2.2.0
+  dotted_border: ^2.1.0
+  carousel_slider: ^5.1.1
+  google_fonts: ^6.2.1
+  smooth_page_indicator: ^1.2.1
+  percent_indicator: ^4.2.5
+  equatable: ^2.0.7
+  flutter_bloc: ^9.1.1
+  camera: ^0.11.2
+  flutter_webrtc: ^1.0.0
+  web_socket_channel: ^3.0.1
+  gradient_slider: ^1.0.2
+  http: ^1.5.0
+  flutter_secure_storage: ^9.2.4
+  connectivity_plus: ^7.0.0
+  image_picker: ^1.2.0
+  file_picker: ^10.3.3
+  local_auth: ^2.3.0
+  intl: ^0.20.2
+  pdf: ^3.11.1
+  printing: ^5.13.2
+  url_launcher: ^6.3.0
+  flutter_riverpod: ^2.6.1
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.9.4
+  flutter_html_to_pdf_plus: ^0.4.0
+  path_provider: ^2.1.6
+  firebase_core: ^3.6.0
+  firebase_messaging: ^15.1.3
+  flutter_file_dialog: ^3.3.2
+  share_plus: ^12.0.2
+  sendotp_flutter_sdk: ^0.0.2
+  flutter_native_splash: ^2.4.3
+  web: ^1.1.1
+  razorpay_flutter: ^1.3.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.1
+
+# App launcher icon. Drop a 1024x1024 PNG at assets/icon/app_icon.png
+# (export the Therayu logo from "Therayu Icon.pdf" as PNG), then run:
+#   flutter pub get && dart run flutter_launcher_icons
+flutter_launcher_icons:
+  android: true
+  ios: true
+  remove_alpha_ios: true
+  min_sdk_android: 21
+  image_path: "assets/icon/app_icon.png"
+
+flutter_native_splash:
+  color: "#0A3547"
+  image: assets/images/splash_screen/logo.png
+  android: true
+  ios: true
+  web: false
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/icons/
+    - assets/icons/upcoming_appointments/
+    - assets/icons/medical_assessment/
+    - assets/icons/live_course/
+    - assets/images/
+    - assets/images/assessments/
+    - assets/images/splash_screen/
+    - assets/images/onboarding/
+    - assets/images/patient_profile/
+    - assets/images/otp_screen/
+    - assets/images/upcoming_appointments/
+    - assets/images/exercise_library/
+    - assets/images/yoga/onboarding/
+    - assets/images/yoga/dashboard/
+    - assets/icons/yoga/dashboard/
+    - assets/icons/yoga/patient_reports/
+    - assets/images/role_selector/
+
+  fonts:
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 600
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Everything defaults to HTTPS-only. Cleartext is permitted ONLY for the
+         storage/AI host (MinIO :9000, AI :8000) until it is moved behind TLS.
+         This is far safer than a blanket usesCleartextTraffic="true". -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">72.61.172.11</domain>
+    </domain-config>
+</network-security-config>

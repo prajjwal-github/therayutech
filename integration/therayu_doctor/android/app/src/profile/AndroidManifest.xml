@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for internet access, general development, and debugging -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- Required for camera access -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+
+    <!-- For gallery access on Android 13 (API 33) and above -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+
+    <!--
+    For gallery access on Android 12 (API 32) and lower.
+    The maxSdkVersion attribute is important. It tells newer Android versions
+    to use the READ_MEDIA_* permissions instead of this one.
+    -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
+
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    
+    <!-- Declare a hardware feature if your app depends on a camera -->
+    <!-- If a camera is optional, add android:required="false". -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+
+    <application
+        android:label="Therayu Professional"
+        android:name="${applicationName}"
+        android:icon="@mipmap/ic_launcher">
+        ...
+    </application>
+</manifest>
